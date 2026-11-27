@@ -1,3 +1,4 @@
+import hmac
 import json
 import os
 import re
@@ -8,7 +9,7 @@ from uuid import uuid4
 
 import requests
 from apscheduler.schedulers.background import BackgroundScheduler
-from flask import Flask, jsonify, redirect, render_template, request, send_from_directory, url_for
+from flask import Flask, Response, jsonify, redirect, render_template, request, send_from_directory, url_for
 from pypdf import PdfReader
 from docx import Document
 
@@ -21,6 +22,35 @@ RESUMES = {"engineer": BASE / "resumes" / "engineer-level" / "Srdevops2026karthi
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+
+
+@app.before_request
+def require_authentication():
+    if request.endpoint == "static":
+        return None
+
+    username = os.environ.get("APP_USERNAME")
+    password = os.environ.get("APP_PASSWORD")
+    if not username or not password:
+        app.logger.error("APP_USERNAME and APP_PASSWORD must be configured")
+        return "Authentication is not configured. Set APP_USERNAME and APP_PASSWORD.", 503
+
+    auth = request.authorization
+    if (
+        not auth
+        or auth.type.lower() != "basic"
+        or auth.username is None
+        or auth.password is None
+        or not hmac.compare_digest(auth.username.encode("utf-8"), username.encode("utf-8"))
+        or not hmac.compare_digest(auth.password.encode("utf-8"), password.encode("utf-8"))
+    ):
+        return Response(
+            "Authentication required.",
+            401,
+            {"WWW-Authenticate": 'Basic realm="JobPilot"'},
+        )
+
+    return None
 
 
 def conn():
@@ -173,4 +203,4 @@ scheduler.add_job(scheduled_refresh, "interval", hours=2, id="job-refresh", repl
 scheduler.start()
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    app.run(debug=False, port=5000)
